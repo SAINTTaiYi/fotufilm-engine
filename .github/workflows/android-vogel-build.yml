@@ -1,0 +1,167 @@
+name: Android Vogel Engine
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-vogel-build
+  cancel-in-progress: true
+
+env:
+  SWIFT_VER: 6.3.3
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake flatbuffers-compiler libflatbuffers-dev ninja-build \
+            libcurl4-openssl-dev libxml2 libncurses-dev libsqlite3-dev zlib1g-dev \
+            python3 pkg-config patchelf xz-utils ca-certificates
+
+      - name: Select NDK
+        run: |
+          ls -d "$ANDROID_HOME"/ndk/* || true
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          if [[ ! -d "$NDK" ]]; then
+            echo "No NDK found" >&2; exit 1
+          fi
+          echo "NDK=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          cat "$NDK/source.properties"
+
+      - name: Install Swift 6.3.3 toolchain and Android SDK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 5 --retry-all-errors -o swift-linux.tar.gz \
+            "https://download.swift.org/swift-${SWIFT_VER}-release/ubuntu2404/swift-${SWIFT_VER}-RELEASE/swift-${SWIFT_VER}-RELEASE-ubuntu24.04.tar.gz"
+          sudo mkdir -p /opt/swift
+          sudo tar -xzf swift-linux.tar.gz -C /opt/swift --strip-components=1
+          curl -fL --retry 5 --retry-all-errors -o swift-android.tar.gz \
+            "https://download.swift.org/swift-${SWIFT_VER}-release/android-sdk/swift-${SWIFT_VER}-RELEASE/swift-${SWIFT_VER}-RELEASE_android.artifactbundle.tar.gz"
+          mkdir -p "$RUNNER_TEMP/android-bundle" "$HOME/.swiftpm/swift-sdks"
+          tar -xzf swift-android.tar.gz -C "$RUNNER_TEMP/android-bundle"
+          BUNDLE_DIR="$(find "$RUNNER_TEMP/android-bundle" -maxdepth 1 -name '*.artifactbundle' -type d | head -1)"
+          if [[ -z "$BUNDLE_DIR" ]]; then BUNDLE_DIR="$RUNNER_TEMP/android-bundle"; fi
+          ln -sfn "$BUNDLE_DIR" "$HOME/.swiftpm/swift-sdks/swift-${SWIFT_VER}-RELEASE_android.artifactbundle"
+          ls -la "$BUNDLE_DIR"
+          echo "SWIFT_TOOLCHAIN=/opt/swift" >> "$GITHUB_ENV"
+          /opt/swift/usr/bin/swiftc --version
+
+      - name: Install Slang 2026.12.1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 5 -o slang.tar.gz \
+            "https://github.com/shader-slang/slang/releases/download/v2026.12.1/slang-2026.12.1-linux-x86_64-glibc-2.28.tar.gz"
+          sudo mkdir -p /opt/slang
+          sudo tar -xzf slang.tar.gz -C /opt/slang
+          sudo chmod +x /opt/slang/bin/slangc || true
+          echo "SLANG_ROOT=/opt/slang" >> "$GITHUB_ENV"
+          echo "/opt/slang/bin" >> "$GITHUB_PATH"
+          LD_LIBRARY_PATH=/opt/slang/lib /opt/slang/bin/slangc -version || true
+
+      - name: Restore codecs build cache
+        uses: actions/cache@v4
+        with:
+          path: build/android-deps
+          key: android-deps-v2-${{ env.NDK }}-${{ hashFiles('tools/build-android-codecs.sh') }}
+
+      - name: Pre-seed codecs source archives (reliable mirrors)
+        run: |
+          set -euo pipefail
+          SRC="build/android-deps/src"
+          mkdir -p "$SRC"
+          get_tar() {
+            local out="$1"; shift
+            if [[ -s "$SRC/$out" ]] && tar -tf "$SRC/$out" >/dev/null 2>&1; then return 0; fi
+            for url in "$@"; do
+              echo "Trying $url"
+              if curl -fL --retry 3 --retry-all-errors --max-time 300 -o "$SRC/$out.part" "$url" \
+                 && tar -tf "$SRC/$out.part" >/dev/null 2>&1; then
+                mv "$SRC/$out.part" "$SRC/$out"
+                return 0
+              fi
+            done
+            echo "All mirrors failed for $out" >&2; return 1
+          }
+          get_tar "libjpeg-turbo-3.2.0.tar.gz" \
+            "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz"
+          get_tar "libpng-1.6.59.tar.xz" \
+            "https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.59.tar.gz" \
+            "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.59/libpng-1.6.59.tar.xz"
+          get_tar "tiff-4.7.2.tar.xz" \
+            "https://download.osgeo.org/libtiff/tiff-4.7.2.tar.xz" \
+            "https://gitlab.com/libtiff/libtiff/-/archive/v4.7.2/libtiff-v4.7.2.tar.gz"
+          if [[ ! -d "$SRC/tiff-4.7.2" ]]; then
+            tar -xf "$SRC/tiff-4.7.2.tar.xz" -C "$SRC"
+            D="$(tar -tf "$SRC/tiff-4.7.2.tar.xz" | head -1 | cut -d/ -f1)"
+            if [[ "$D" != "tiff-4.7.2" && -d "$SRC/$D" ]]; then mv "$SRC/$D" "$SRC/tiff-4.7.2"; fi
+          fi
+          get_tar "lcms2-2.19.1.tar.gz" \
+            "https://github.com/mm2/Little-CMS/releases/download/lcms2.19.1/lcms2-2.19.1.tar.gz"
+          get_tar "LibRaw-0.22.2.tar.gz" \
+            "https://github.com/LibRaw/LibRaw/archive/refs/tags/0.22.2.tar.gz" \
+            "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz"
+          ls -la "$SRC"
+
+      - name: Build codecs (no video)
+        run: |
+          bash tools/build-android-codecs.sh --no-video
+          ls -la build/android-deps/arm64/lib
+
+      - name: Restore Vogel build cache
+        uses: actions/cache@v4
+        with:
+          path: build/android-engine/vogel
+          key: vogel-cmake-v2-${{ env.NDK }}-${{ hashFiles('film-engine/CMakeLists.txt', 'film-engine/src/**/*.cpp', 'film-engine/shaders/**/*.slang') }}
+
+      - name: Build Vogel engine for Android arm64
+        run: |
+          set -euo pipefail
+          cp tools/vogel-custom-stocks/*.json Sources/FotufilmCore/Stocks/
+          export LD_LIBRARY_PATH="/opt/slang/lib:${LD_LIBRARY_PATH:-}"
+          bash tools/build-android-engine.sh
+          OUT="build/android-engine"
+          cp tools/vogel-custom-stocks/*.json "$OUT/assets/fotufilm/Stocks/"
+          ls -la "$OUT/jniLibs/arm64-v8a"
+          echo "Stock JSON count: $(ls "$OUT/assets/fotufilm/Stocks/"*.json | wc -l)"
+          test "$(ls "$OUT/assets/fotufilm/Stocks/"*.json | wc -l)" -eq 59
+
+      - name: Verify ELF symbols, NEEDED closure and package resources
+        run: |
+          set -euo pipefail
+          OUT="build/android-engine"
+          READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          $NM -D --defined-only "$OUT/jniLibs/arm64-v8a/libfotufilm.so" | grep " fotufilm_render$\| fotufilm_engine_create$\| fotufilm_host_call$" || true
+          $NM -D --defined-only "$OUT/jniLibs/arm64-v8a/libfotufilm.so" | grep -c " fotufilm_" | tee "$OUT/exported_symbols.txt"
+          for so in "$OUT"/jniLibs/arm64-v8a/*.so; do
+            echo "=== $(basename "$so") NEEDED ==="
+            $READELF -d "$so" | grep NEEDED || true
+          done
+          du -sh "$OUT/assets/fotufilm" "$OUT/assets/fotufilm/vogel"
+          ls "$OUT/assets/fotufilm/vogel/shaders/spirv/"*.spv | wc -l
+          tar -czf vogel-android-arm64.tar.gz -C "$OUT" jniLibs assets
+          sha256sum vogel-android-arm64.tar.gz | tee vogel-android-arm64.tar.gz.sha256
+          ls -lh vogel-android-arm64.tar.gz
+
+      - name: Upload Vogel Android build
+        uses: actions/upload-artifact@v4
+        with:
+          name: vogel-android-arm64
+          path: |
+            vogel-android-arm64.tar.gz
+            vogel-android-arm64.tar.gz.sha256
+            build/android-engine/exported_symbols.txt
+          compression-level: 0
+          retention-days: 7
