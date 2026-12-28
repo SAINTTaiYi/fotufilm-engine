@@ -55,7 +55,11 @@ if [[ "$(readlink "$SYSROOT/usr/include" 2>/dev/null)" != "$NDK_SYSROOT/usr/incl
   (cd "$BUNDLE" && ANDROID_NDK_HOME="$NDK" bash scripts/setup-android-sdk.sh)
 fi
 
-CFLAGS_COMMON=(-O2 -g1 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden
+HF_INC="$PWD/${FOTUFILM_VOGEL_ANDROID_BUILD_DIR:-build/android-engine/vogel}"
+HF_INC="$HF_INC/host-flatbuffers"
+mkdir -p "$HF_INC"
+cp -r /usr/include/flatbuffers "$HF_INC/" 2>/dev/null || true
+CFLAGS_COMMON=(-O2 -g1 -fPIC -I"$HF_INC" -fvisibility=hidden -fvisibility-inlines-hidden
   -ffunction-sections -fdata-sections -ffile-prefix-map="$PWD"=Fotufilm
   # The codecs can live outside the checkout; their headers are named relative too.
   -ffile-prefix-map="$(cd "$DEPS" 2>/dev/null && pwd -P || echo "$DEPS")"=android-deps)
@@ -94,6 +98,7 @@ if [[ ! -f "$VOGEL_BUILD/CMakeCache.txt" ]]; then
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_shared \
     -DFILM_VULKAN_INCLUDE_DIR="$NDK_SYSROOT/usr/include" \
+    -DFLATBUFFERS_INCLUDE_DIR="$HF_INC" \
     -DFILM_HIDDEN_VISIBILITY=ON -DFILM_BUILD_TOOLS=OFF -DFILM_BUILD_TESTS=OFF
 fi
 fotufilm_refresh_vogel_build "$VOGEL_BUILD"

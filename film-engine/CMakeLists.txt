@@ -114,6 +114,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     set_source_files_properties(src/assets/stock_json_import.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 add_dependencies(FilmAssets film_assets_schema)
+# Cross-compile: force host FlatBuffers headers into a local non-implicit dir and pass -I directly.
+execute_process(COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/host-flatbuffers")
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy_directory "/usr/include/flatbuffers" "${CMAKE_CURRENT_BINARY_DIR}/host-flatbuffers/flatbuffers")
+target_compile_options(FilmAssets PRIVATE "-I${CMAKE_CURRENT_BINARY_DIR}/host-flatbuffers")
+target_include_directories(FilmAssets PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/host-flatbuffers")
+message(STATUS "Injected host flatbuffers include: ${CMAKE_CURRENT_BINARY_DIR}/host-flatbuffers")
+
 target_include_directories(FilmAssets
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
