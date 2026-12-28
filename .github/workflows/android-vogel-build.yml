@@ -29,11 +29,12 @@ jobs:
 
       - name: Select NDK
         run: |
-          ls -d "$ANDROID_HOME"/ndk/* || true
-          NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
-          if [[ ! -d "$NDK" ]]; then
-            echo "No NDK found" >&2; exit 1
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          if [[ ! -f "$NDK/source.properties" ]]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" >/dev/null || \
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;28.2.13676358" >/dev/null
           fi
+          [[ -f "$NDK/source.properties" ]] || { echo "NDK 28.2.13676358 missing" >&2; exit 1; }
           echo "NDK=$NDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
           cat "$NDK/source.properties"
@@ -50,7 +51,7 @@ jobs:
             "https://download.swift.org/swift-${SWIFT_VER}-release/android-sdk/swift-${SWIFT_VER}-RELEASE/swift-${SWIFT_VER}-RELEASE_android.artifactbundle.tar.gz"
           mkdir -p "$RUNNER_TEMP/android-bundle" "$HOME/.swiftpm/swift-sdks"
           tar -xzf swift-android.tar.gz -C "$RUNNER_TEMP/android-bundle"
-          BUNDLE_DIR="$(find "$RUNNER_TEMP/android-bundle" -maxdepth 1 -name '*.artifactbundle' -type d | head -1)"
+          BUNDLE_DIR=$(python3 -c "import glob; g=glob.glob('$RUNNER_TEMP/android-bundle/*.artifactbundle'); print(g[0] if g else '')")
           if [[ -z "$BUNDLE_DIR" ]]; then BUNDLE_DIR="$RUNNER_TEMP/android-bundle"; fi
           ln -sfn "$BUNDLE_DIR" "$HOME/.swiftpm/swift-sdks/swift-${SWIFT_VER}-RELEASE_android.artifactbundle"
           ls -la "$BUNDLE_DIR"
@@ -104,7 +105,7 @@ jobs:
             "https://gitlab.com/libtiff/libtiff/-/archive/v4.7.2/libtiff-v4.7.2.tar.gz"
           if [[ ! -d "$SRC/tiff-4.7.2" ]]; then
             tar -xf "$SRC/tiff-4.7.2.tar.xz" -C "$SRC"
-            D="$(tar -tf "$SRC/tiff-4.7.2.tar.xz" | head -1 | cut -d/ -f1)"
+            D=$(python3 -c "import tarfile; t=tarfile.open('$SRC/tiff-4.7.2.tar.xz'); print(t.getnames()[0].split('/')[0])")
             if [[ "$D" != "tiff-4.7.2" && -d "$SRC/$D" ]]; then mv "$SRC/$D" "$SRC/tiff-4.7.2"; fi
           fi
           get_tar "lcms2-2.19.1.tar.gz" \
