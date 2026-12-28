@@ -135,7 +135,7 @@ jobs:
           export LD_LIBRARY_PATH="/opt/slang/lib:${LD_LIBRARY_PATH:-}"
           rm -f build/android-engine/vogel/CMakeCache.txt
           bash tools/build-android-engine.sh
-          OUT="build/android-engine"
+          OUT="flutter/build/android-engine"
           cp tools/vogel-custom-stocks/*.json "$OUT/assets/fotufilm/Stocks/"
           ls -la "$OUT/jniLibs/arm64-v8a"
           echo "Stock JSON count: $(ls "$OUT/assets/fotufilm/Stocks/"*.json | wc -l)"
@@ -144,7 +144,7 @@ jobs:
       - name: Verify ELF symbols, NEEDED closure and package resources
         run: |
           set -euo pipefail
-          OUT="build/android-engine"
+          OUT="flutter/build/android-engine"
           READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           $NM -D --defined-only "$OUT/jniLibs/arm64-v8a/libfotufilm.so" | grep " fotufilm_render$\| fotufilm_engine_create$\| fotufilm_host_call$" || true
