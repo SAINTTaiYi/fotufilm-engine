@@ -75,6 +75,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/android-deps
+          save-always: true
           key: android-deps-v2-${{ env.NDK }}-${{ hashFiles('tools/build-android-codecs.sh') }}
 
       - name: Pre-seed codecs source archives (reliable mirrors)
@@ -124,13 +125,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/android-engine/vogel
-          key: vogel-cmake-v2-${{ env.NDK }}-${{ hashFiles('film-engine/CMakeLists.txt', 'film-engine/src/**/*.cpp', 'film-engine/shaders/**/*.slang') }}
+          key: vogel-cmake-v3-${{ env.NDK }}-${{ hashFiles('film-engine/CMakeLists.txt', 'film-engine/src/**/*.cpp', 'film-engine/shaders/**/*.slang') }}
 
       - name: Build Vogel engine for Android arm64
         run: |
           set -euo pipefail
           cp tools/vogel-custom-stocks/*.json Sources/FotufilmCore/Stocks/
           export LD_LIBRARY_PATH="/opt/slang/lib:${LD_LIBRARY_PATH:-}"
+          rm -f build/android-engine/vogel/CMakeCache.txt
           bash tools/build-android-engine.sh
           OUT="build/android-engine"
           cp tools/vogel-custom-stocks/*.json "$OUT/assets/fotufilm/Stocks/"

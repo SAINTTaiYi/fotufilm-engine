@@ -65,7 +65,7 @@ find_path(FLATBUFFERS_INCLUDE_DIR flatbuffers/flatbuffers.h
     HINTS /opt/homebrew/include /usr/local/include
     NO_CMAKE_FIND_ROOT_PATH
     REQUIRED
-)
+ NO_CMAKE_FIND_ROOT_PATH)
 
 # Locate host Slang compiler (slangc) and Python 3 for single-source GPU shader compilation
 find_program(FILM_PYTHON3_EXECUTABLE python3
